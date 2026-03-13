@@ -62,16 +62,20 @@ def process_excel_thread():
                 continue
             
             # 取出第二列 (index 1) 起的 D 欄資料
-            # 需注意可能有空白資料，這裡不刻意濾除，如需要可加上 .dropna()
             csn_data = df.iloc[1:, 3]
             
             # 準備輸出的 CSV 檔名
-            csv_filename = f"{base_name}_{index}.csv"
+            # 若只有一個工作表，不加編號；多個工作表則加上 _index
+            if total_sheets == 1:
+                csv_filename = f"{base_name}.csv"
+            else:
+                csv_filename = f"{base_name}_{index}.csv"
+                
             csv_path = dir_name / csv_filename
             
             # 寫出為 CSV 檔案
-            # index=False 不寫出序列號，header=False 不寫出標題
-            csn_data.to_csv(csv_path, index=False, header=False, encoding='utf-8-sig')
+            # encoding 改為 'utf-8' 以移除 BOM
+            csn_data.to_csv(csv_path, index=False, header=False, encoding='utf-8')
             success_count += 1
 
         # 最終結果更新
