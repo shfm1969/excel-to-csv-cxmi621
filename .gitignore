@@ -1,0 +1,21 @@
+# 環境變數與虛擬環境
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# 生成與輸出產物
+dist/
+build/
+*.spec
+*.csv
+
+# IDE 與編輯器
+.vscode/
+.idea/
+
+# 作業系統
+.DS_Store
+Thumbs.db
