@@ -3,134 +3,167 @@ from tkinter import filedialog, messagebox, ttk
 import pandas as pd
 from pathlib import Path
 import threading
+import configparser
+import os
+
+# ── 設定檔讀取 ────────────────────────────────────────────────────────────────
+
+def load_app_title() -> str:
+    """
+    從同目錄下的 config.ini 讀取 [app] title。
+    若檔案不存在或缺少 key，回傳預設值並印出警告。
+    """
+    config_path = Path(__file__).parent / "config.ini"
+    default_title = "Excel to CSV"
+
+    if not config_path.exists():
+        print(f"[WARNING] config.ini not found at {config_path}. Using default title.")
+        return default_title
+
+    config = configparser.ConfigParser()
+    try:
+        config.read(config_path, encoding="utf-8")
+        title = config.get("app", "title")
+        return title
+    except (configparser.NoSectionError, configparser.NoOptionError) as e:
+        print(f"[WARNING] config.ini is missing [app] title ({e}). Using default title.")
+        return default_title
+
+# ── 檔案選取 ──────────────────────────────────────────────────────────────────
 
 def select_file():
     """
-    開啟檔案選擇對話框，選擇 .xlsx 或 .xls 檔案
+    開啟多選檔案對話框，選擇一或多個 .xlsx / .xls 檔案。
     """
-    file_path = filedialog.askopenfilename(
-        title="選擇 Excel 檔案",
+    file_paths = filedialog.askopenfilenames(
+        title="選擇 Excel 檔案（可多選）",
         filetypes=(("Excel files", "*.xlsx;*.xls"), ("All files", "*.*"))
     )
-    if file_path:
-        file_label.config(text=f"選擇的路徑: {file_path}")
-        app_state['file_path'] = file_path
+    if file_paths:
+        app_state['file_paths'] = list(file_paths)
+        count = len(file_paths)
+        if count == 1:
+            file_label.config(text=f"選擇的路徑: {file_paths[0]}")
+        else:
+            file_label.config(text=f"已選 {count} 個檔案: " + ", ".join(Path(p).name for p in file_paths))
         progress_label.config(text="處理進度: 準備就緒")
         result_label.config(text="處理結果: ")
 
+# ── 核心：處理單一 Excel 檔案 ─────────────────────────────────────────────────
+
+def _process_single_file(file_path: str) -> tuple:
+    """
+    處理單一 Excel 檔案，萃取所有工作表的 CSN 欄位並輸出 CSV。
+    回傳 (success_count, failed_sheets) tuple。
+    """
+    sheets_dict = pd.read_excel(file_path, sheet_name=None, header=None)
+
+    total_sheets = len(sheets_dict)
+    success_count = 0
+    failed_sheets = []
+
+    base_path = Path(file_path)
+    base_name = base_path.stem
+    dir_name = base_path.parent
+
+    for index, (sheet_name, df) in enumerate(sheets_dict.items(), start=1):
+        # 更新子進度（由呼叫方負責更新 progress_label，此處只做資料處理）
+
+        if df.shape[0] < 2 or df.shape[1] < 4:
+            failed_sheets.append(f"{sheet_name} (資料不完整)")
+            continue
+
+        header_val = str(df.iloc[0, 3]).strip()
+        if header_val != "CSN":
+            failed_sheets.append(f"{sheet_name} (D欄標題非CSN)")
+            continue
+
+        csn_data = df.iloc[1:, 3]
+
+        if total_sheets == 1:
+            csv_filename = f"{base_name}.csv"
+        else:
+            csv_filename = f"{base_name}_{index}.csv"
+
+        csv_path = dir_name / csv_filename
+        csn_data.to_csv(csv_path, index=False, header=False, encoding="utf-8")
+        success_count += 1
+
+    return success_count, failed_sheets
+
+# ── 批次處理執行緒 ────────────────────────────────────────────────────────────
+
 def process_excel_thread():
     """
-    在新執行緒中執行 Excel 處理以避免凍結 GUI
+    在新執行緒中依序處理所有已選取的 Excel 檔案，並更新進度與結果標籤。
     """
-    file_path = app_state.get('file_path')
-    if not file_path:
-        messagebox.showwarning("警告", "請先選擇一個 Excel 檔案！")
+    file_paths = app_state.get('file_paths')
+    if not file_paths:
+        messagebox.showwarning("警告", "請先選擇一或多個 Excel 檔案！")
         return
-    
-    # 防止重複點擊
+
     start_btn.config(state=tk.DISABLED)
-    progress_label.config(text="處理進度: 讀取檔案中...")
-    root.update()
+    total_files = len(file_paths)
+    all_success = 0
+    all_failed = []
 
-    try:
-        # 讀取完整工作簿（包含多個工作表）
-        # pandas 會自動以對應引擎讀取 xlsx (openpyxl) 或 xls (xlrd)
-        sheets_dict = pd.read_excel(file_path, sheet_name=None, header=None)
-        
-        total_sheets = len(sheets_dict)
-        success_count = 0
-        failed_sheets = []
+    for n, fp in enumerate(file_paths, start=1):
+        fname = Path(fp).name
+        progress_label.config(text=f"處理中：{fname} ({n}/{total_files})")
+        root.update()
 
-        base_path = Path(file_path)
-        base_name = base_path.stem
-        dir_name = base_path.parent
+        try:
+            success, failed = _process_single_file(fp)
+            all_success += success
+            if failed:
+                all_failed.extend([f"[{fname}] {s}" for s in failed])
+        except Exception as e:
+            all_failed.append(f"[{fname}] 讀取失敗：{str(e)}")
 
-        # 遍歷所有工作表
-        for index, (sheet_name, df) in enumerate(sheets_dict.items(), start=1):
-            progress_label.config(text=f"處理進度: 正在處理工作表 {index}/{total_sheets} ({sheet_name})")
-            root.update()
+    progress_label.config(text="處理進度: 處理完成")
+    result_text = f"處理結果: {total_files} 個檔案處理完畢，共產出 {all_success} 個 CSV。"
+    if all_failed:
+        result_text += "\n跳過：" + "；".join(all_failed)
+    result_label.config(text=result_text)
+    messagebox.showinfo("完成", f"處理完畢！成功寫出 {all_success} 個 CSV 檔案。")
 
-            # 檢查檔案是否足夠大 (至少兩列、四欄; 索引 [:, 3] 是 D 欄)
-            if df.shape[0] < 2 or df.shape[1] < 4:
-                failed_sheets.append(f"{sheet_name} (資料不完整)")
-                continue
-            
-            # 第一列 (index 0), D 欄 (index 3) 需要為 "CSN"
-            header_val = str(df.iloc[0, 3]).strip()
-            if header_val != "CSN":
-                failed_sheets.append(f"{sheet_name} (D欄標題非CSN)")
-                continue
-            
-            # 取出第二列 (index 1) 起的 D 欄資料
-            csn_data = df.iloc[1:, 3]
-            
-            # 準備輸出的 CSV 檔名
-            # 若只有一個工作表，不加編號；多個工作表則加上 _index
-            if total_sheets == 1:
-                csv_filename = f"{base_name}.csv"
-            else:
-                csv_filename = f"{base_name}_{index}.csv"
-                
-            csv_path = dir_name / csv_filename
-            
-            # 寫出為 CSV 檔案
-            # encoding 改為 'utf-8' 以移除 BOM
-            csn_data.to_csv(csv_path, index=False, header=False, encoding='utf-8')
-            success_count += 1
+    start_btn.config(state=tk.NORMAL)
 
-        # 最終結果更新
-        progress_label.config(text="處理進度: 處理完成")
-        
-        result_text = f"處理結果: {success_count} 個 CSV 檔案已成功產出。"
-        if failed_sheets:
-            result_text += f"\n跳過的工作表: {', '.join(failed_sheets)}"
-            
-        result_label.config(text=result_text)
-        messagebox.showinfo("完成", f"處理完畢！成功寫出 {success_count} 個檔案。")
-
-    except Exception as e:
-        progress_label.config(text="處理進度: 發生錯誤")
-        result_label.config(text=f"處理結果: 讀取失敗 ({str(e)})")
-        messagebox.showerror("錯誤", f"處理檔案時發生錯誤：\n{str(e)}")
-    finally:
-        start_btn.config(state=tk.NORMAL)
 
 def process_excel():
     """
-    開始處理按鈕的進入點，開啟新執行緒執行
+    開始處理按鈕的進入點，開啟新執行緒執行。
     """
     threading.Thread(target=process_excel_thread, daemon=True).start()
 
+
 def exit_app():
     """
-    結束並關閉程式
+    結束並關閉程式。
     """
     root.destroy()
 
-# 全域狀態
-app_state = {'file_path': None}
+# ── 全域狀態 ──────────────────────────────────────────────────────────────────
+app_state = {'file_paths': []}
 
-# 建立主視窗
+# ── 建立主視窗 ────────────────────────────────────────────────────────────────
 root = tk.Tk()
-root.title("Excel to CSV")
+root.title(load_app_title())
 root.geometry("800x600")
-root.configure(bg="#ADD8E6") # 淺藍色背景
+root.configure(bg="#ADD8E6")
 
-# 設定套件樣式建立圓角或現代化外觀 (使用 ttk)
 style = ttk.Style()
-# 如果可用的主題中有提供比較現代的外觀，可在此設定，例如 'clam'
 if 'clam' in style.theme_names():
     style.theme_use('clam')
 
 style.configure("TButton", padding=10, font=("微軟正黑體", 12))
 style.configure("TLabel", background="#ADD8E6", font=("微軟正黑體", 12))
 
-# 版面配置
 frame = tk.Frame(root, bg="#ADD8E6")
 frame.pack(expand=True, fill="both", padx=50, pady=50)
 
 # 檔案選擇按鈕
-select_btn = ttk.Button(frame, text="選擇檔案", command=select_file)
+select_btn = ttk.Button(frame, text="選擇檔案（可多選）", command=select_file)
 select_btn.pack(pady=10, fill="x")
 
 # 顯示檔案路徑標籤
@@ -146,7 +179,7 @@ progress_label = ttk.Label(frame, text="處理進度: 尚未開始")
 progress_label.pack(pady=10)
 
 # 顯示處理結果標籤
-result_label = ttk.Label(frame, text="處理結果: ")
+result_label = ttk.Label(frame, text="處理結果: ", wraplength=700)
 result_label.pack(pady=10)
 
 # 結束按鈕
