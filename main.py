@@ -5,6 +5,7 @@ from pathlib import Path
 import threading
 import configparser
 import os
+import sys
 
 # ── 設定檔讀取 ────────────────────────────────────────────────────────────────
 
@@ -13,12 +14,24 @@ def load_app_title() -> str:
     從同目錄下的 config.ini 讀取 [app] title。
     若檔案不存在或缺少 key，回傳預設值並印出警告。
     """
-    config_path = Path(__file__).parent / "config.ini"
+    if getattr(sys, 'frozen', False):
+        # 封裝後的執行檔環境：取得 .exe 所在的目錄
+        base_path = Path(sys.executable).parent
+    else:
+        # 開發用的腳本環境
+        base_path = Path(__file__).parent
+
+    config_path = base_path / "config.ini"
     default_title = "Excel to CSV"
 
     if not config_path.exists():
-        print(f"[WARNING] config.ini not found at {config_path}. Using default title.")
-        return default_title
+        # 同時檢查腳本所在路徑（多重防護）
+        script_path = Path(__file__).parent / "config.ini"
+        if script_path.exists():
+            config_path = script_path
+        else:
+            print(f"[WARNING] config.ini not found at {config_path}. Using default title.")
+            return default_title
 
     config = configparser.ConfigParser()
     try:

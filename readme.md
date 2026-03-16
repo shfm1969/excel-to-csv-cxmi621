@@ -40,7 +40,8 @@ title = Excel_to_CSV_cxmi226_V002
 請在虛擬環境的終端機執行：
 ```powershell
 uv add --dev pyinstaller
-uv run pyinstaller --noconfirm --onedir --windowed --name "Excel_to_CSV_cxmi621" main.py
+uv run pyinstaller --noconfirm --onedir --windowed --add-data "config.ini;." --name "Excel_to_CSV_cxmi621" main.py
 ```
 - `--windowed` 參數確保執行時不會開啟黑色的命令字元視窗。
+- `--add-data "config.ini;."` 確保設定檔被包含在輸出目錄中，讓 `.exe` 能讀取到初始標題設定。
 - 打包完成後，可以在 `dist/Excel_to_CSV_cxmi621/` 目錄中找到 `Excel_to_CSV_cxmi621.exe` 執行檔。

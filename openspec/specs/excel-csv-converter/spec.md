@@ -57,14 +57,19 @@ All sheets within the workbook must undergo the same processing.
 - **THEN** three CSV files are produced such as `file_1.csv`, `file_2.csv`, `file_3.csv` (only for the valid sheets)
 
 ### Requirement: Config-Based Application Title
-The system SHALL read the application window title from a `config.ini` file.
+The system SHALL read the application window title from a `config.ini` file, ensuring compatibility with both development and frozen (compiled) environments.
 
 #### Scenario: Config file present with valid title
 - **WHEN** the application starts and `config.ini` exists with `[app]` section containing `title = Excel_to_CSV_cxmi226_V002`
 - **THEN** the window title SHALL be set to `"Excel_to_CSV_cxmi226_V002"`
 
+#### Scenario: Running as a Compiled Executable (Frozen)
+- **WHEN** the application is compiled with PyInstaller
+- **AND** `config.ini` is located in the same directory as the `.exe` file
+- **THEN** the system SHALL correctly resolve the path using `sys.executable` and load the title.
+
 #### Scenario: Config file missing
-- **WHEN** the application starts and `config.ini` does not exist
+- **WHEN** the application starts and `config.ini` does not exist in the resolved path
 - **THEN** the window title SHALL fall back to `"Excel to CSV"`
 
 ### Requirement: Application Display
