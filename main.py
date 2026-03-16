@@ -60,7 +60,10 @@ def select_file():
         else:
             file_label.config(text=f"已選 {count} 個檔案: " + ", ".join(Path(p).name for p in file_paths))
         progress_label.config(text="處理進度: 準備就緒")
-        result_label.config(text="處理結果: ")
+        result_text.config(state=tk.NORMAL)
+        result_text.delete("1.0", tk.END)
+        result_text.insert(tk.END, "處理結果: ")
+        result_text.config(state=tk.DISABLED)
 
 # ── 核心：處理單一 Excel 檔案 ─────────────────────────────────────────────────
 
@@ -134,10 +137,13 @@ def process_excel_thread():
             all_failed.append(f"[{fname}] 讀取失敗：{str(e)}")
 
     progress_label.config(text="處理進度: 處理完成")
-    result_text = f"處理結果: {total_files} 個檔案處理完畢，共產出 {all_success} 個 CSV。"
+    result_text.config(state=tk.NORMAL)
+    result_text.delete("1.0", tk.END)
+    result_text.insert(tk.END, f"處理結果: {total_files} 個檔案處理完畢，共產出 {all_success} 個 CSV。")
     if all_failed:
-        result_text += "\n跳過：" + "；".join(all_failed)
-    result_label.config(text=result_text)
+        result_text.insert(tk.END, "\n跳過：" + "；".join(all_failed))
+    result_text.see(tk.END)
+    result_text.config(state=tk.DISABLED)
     messagebox.showinfo("完成", f"處理完畢！成功寫出 {all_success} 個 CSV 檔案。")
 
     start_btn.config(state=tk.NORMAL)
@@ -173,7 +179,7 @@ style.configure("TButton", padding=10, font=("微軟正黑體", 12))
 style.configure("TLabel", background="#ADD8E6", font=("微軟正黑體", 12))
 
 frame = tk.Frame(root, bg="#ADD8E6")
-frame.pack(expand=True, fill="both", padx=50, pady=50)
+frame.pack(expand=True, fill="both", padx=50, pady=20)
 
 # 檔案選擇按鈕
 select_btn = ttk.Button(frame, text="選擇檔案（可多選）", command=select_file)
@@ -185,19 +191,30 @@ file_label.pack(pady=10)
 
 # 開始處理按鈕
 start_btn = ttk.Button(frame, text="開始處理", command=process_excel)
-start_btn.pack(pady=20, fill="x")
+start_btn.pack(pady=10, fill="x")
 
 # 顯示處理進度標籤
 progress_label = ttk.Label(frame, text="處理進度: 尚未開始")
 progress_label.pack(pady=10)
 
-# 顯示處理結果標籤
-result_label = ttk.Label(frame, text="處理結果: ", wraplength=700)
-result_label.pack(pady=10)
+# 顯示處理結果區塊（含捲軸）
+result_frame = tk.Frame(frame, bg="#ADD8E6")
+result_frame.pack(pady=5, fill="both", expand=True)
+
+scrollbar = ttk.Scrollbar(result_frame, orient="vertical")
+scrollbar.pack(side="right", fill="y")
+
+result_text = tk.Text(result_frame, height=8, font=("微軟正黑體", 12), wrap="word", yscrollcommand=scrollbar.set)
+result_text.pack(side="left", fill="both", expand=True)
+
+scrollbar.config(command=result_text.yview)
+
+result_text.insert(tk.END, "處理結果: ")
+result_text.config(state=tk.DISABLED)
 
 # 結束按鈕
 exit_btn = ttk.Button(frame, text="結束程式", command=exit_app)
-exit_btn.pack(pady=30, fill="x", side="bottom")
+exit_btn.pack(pady=20, fill="x", side="bottom")
 
 if __name__ == "__main__":
     root.mainloop()
